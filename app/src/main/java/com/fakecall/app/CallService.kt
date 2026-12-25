@@ -1,6 +1,8 @@
 package com.fakecall.app
 
+import android.app.AlarmManager
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -27,7 +29,8 @@ import androidx.core.content.ContextCompat
 /**
  * Runs one fake call from start to finish: waits for the chosen delay, rings,
  * tracks the answered call, and writes the outcome to the phone's call log.
- * It runs as a foreground service so the countdown survives the screen locking.
+ * It runs as a foreground service so the countdown survives the screen locking,
+ * and the ring itself is an exact alarm so it still happens if the app is stopped.
  */
 class CallService : Service() {
 
@@ -52,6 +55,14 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SCHEDULE -> schedule(intent)
+            ACTION_RING -> {
+                // The alarm carries the caller, so the call still rings if Android
+                // stopped the app while it was waiting.
+                if (CallState.session.value == null) {
+                    CallState.session.value = CallSession(callerFrom(intent), Phase.WAITING, System.currentTimeMillis())
+                }
+                ring()
+            }
             ACTION_ANSWER -> answer()
             ACTION_END -> end(missed = false)
             ACTION_TOGGLE_SPEAKER -> toggleSpeaker()
@@ -70,13 +81,10 @@ class CallService : Service() {
         super.onDestroy()
     }
 
-    private fun schedule(intent: Intent) {
-        handler.removeCallbacksAndMessages(null)
-        stopRinging()
-
+    private fun callerFrom(intent: Intent): CallerInfo {
         val voiceGender = VoiceGender.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_VOICE_GENDER) }
             ?: VoiceGender.FEMALE
-        val caller = CallerInfo(
+        return CallerInfo(
             name = intent.getStringExtra(EXTRA_NAME).orEmpty(),
             number = intent.getStringExtra(EXTRA_NUMBER).orEmpty(),
             photoPath = intent.getStringExtra(EXTRA_PHOTO),
@@ -89,19 +97,57 @@ class CallService : Service() {
                 pitchHz = intent.getFloatExtra(EXTRA_VOICE_PITCH_HZ, voiceGender.defaultPitchHz),
             ),
         )
+    }
+
+    private fun schedule(intent: Intent) {
+        handler.removeCallbacksAndMessages(null)
+        stopRinging()
+        cancelRingAlarm()
+
         val delayMs = intent.getIntExtra(EXTRA_DELAY_SECONDS, 10) * 1000L
-        CallState.session.value = CallSession(caller, Phase.WAITING, System.currentTimeMillis() + delayMs)
+        val ringAt = System.currentTimeMillis() + delayMs
+        CallState.session.value = CallSession(callerFrom(intent), Phase.WAITING, ringAt)
 
         goForeground(Notifications.WAITING_ID, Notifications.waiting(this))
-        // Keeps the CPU awake so the countdown isn't paused while the screen is off.
-        holdWakeLock(delayMs + RING_TIMEOUT_MS + 10_000)
-        handler.postDelayed({ ring() }, delayMs)
+        val alarms = getSystemService(AlarmManager::class.java)
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            // An alarm rather than a timer in this app, because phones like Samsung's can
+            // stop a background app while the screen is locked and the timer with it.
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ringAt, ringAlarm(intent))
+        } else {
+            // Keeps the CPU awake so the countdown isn't paused while the screen is off.
+            holdWakeLock(delayMs + 10_000)
+            handler.postDelayed({ ring() }, delayMs)
+        }
+    }
+
+    /** Starts this service with [ACTION_RING], carrying the caller from [schedule]'s intent. */
+    private fun ringAlarm(schedule: Intent): PendingIntent =
+        PendingIntent.getForegroundService(
+            this,
+            0,
+            Intent(schedule).setAction(ACTION_RING),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun cancelRingAlarm() {
+        val pending = PendingIntent.getForegroundService(
+            this,
+            0,
+            Intent(this, CallService::class.java).setAction(ACTION_RING),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        getSystemService(AlarmManager::class.java).cancel(pending)
+        pending.cancel()
     }
 
     private fun ring() {
         val session = CallState.session.value ?: return stopSelf()
+        if (session.phase != Phase.WAITING) return
         val ringing = session.copy(phase = Phase.RINGING, ringAt = System.currentTimeMillis())
         CallState.session.value = ringing
+        // Keeps the CPU awake until the ring times out.
+        holdWakeLock(RING_TIMEOUT_MS + 10_000)
 
         goForeground(Notifications.CALL_ID, Notifications.incoming(this, ringing.caller))
         NotificationManagerCompat.from(this).cancel(Notifications.WAITING_ID)
@@ -132,6 +178,7 @@ class CallService : Service() {
     private fun end(missed: Boolean) {
         val session = CallState.session.value
         handler.removeCallbacksAndMessages(null)
+        cancelRingAlarm()
         stopRinging()
         releaseWakeLock()
         stopCallAudio()
@@ -274,6 +321,7 @@ class CallService : Service() {
 
     companion object {
         private const val ACTION_SCHEDULE = "com.fakecall.app.action.SCHEDULE"
+        private const val ACTION_RING = "com.fakecall.app.action.RING"
         const val ACTION_ANSWER = "com.fakecall.app.action.ANSWER"
         const val ACTION_END = "com.fakecall.app.action.END"
         const val ACTION_TOGGLE_SPEAKER = "com.fakecall.app.action.TOGGLE_SPEAKER"

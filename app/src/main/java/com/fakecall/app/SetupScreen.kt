@@ -82,7 +82,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val DELAYS = listOf(5, 10, 15, 20, 30, 45, 60, 120, 300)
+// "Now" still waits a moment so the screen can turn off or the app can close first.
+private const val NOW_SECONDS = 2
+private val DELAYS = listOf(NOW_SECONDS, 5, 10, 15, 20, 30, 45, 60, 120, 300)
 private val CallGreen = Color(0xFF1E9E55)
 private const val PITCH_STEP_HZ = 5f
 
@@ -93,6 +95,7 @@ fun SetupScreen(
     isDefaultSmsApp: Boolean,
     onRequestPermissions: () -> Unit,
     onAllowFullScreen: () -> Unit,
+    onAllowBackground: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,8 +104,8 @@ fun SetupScreen(
     var name by rememberSaveable { mutableStateOf("") }
     var number by rememberSaveable { mutableStateOf("") }
     var countryIso by rememberSaveable { mutableStateOf(Countries.guessIso(context)) }
-    var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var photoStyle by rememberSaveable { mutableStateOf(PhotoStyle.CIRCLE) }
+    var photoPath by rememberSaveable { mutableStateOf(PhotoStore.lastPath(context)) }
+    var photoStyle by rememberSaveable { mutableStateOf(PhotoStore.lastStyle(context)) }
     var voiceMessage by rememberSaveable { mutableStateOf("") }
     var voiceGender by rememberSaveable { mutableStateOf(VoiceGender.FEMALE) }
     var voiceVariant by rememberSaveable { mutableIntStateOf(0) }
@@ -143,6 +146,7 @@ fun SetupScreen(
             numberError = true
             return
         }
+        PhotoStore.rememberLast(context, photoPath, photoStyle)
         CallService.schedule(context, CallerInfo(name.trim(), fullNumber, photoPath, photoStyle, voiceMessage.trim(), voiceStyle), delaySeconds)
     }
 
@@ -167,7 +171,7 @@ fun SetupScreen(
             }
 
             if (!permissions.allGranted) {
-                PermissionCard(permissions, onRequestPermissions, onAllowFullScreen)
+                PermissionCard(permissions, onRequestPermissions, onAllowFullScreen, onAllowBackground)
             }
 
             PhotoPicker(
@@ -281,7 +285,11 @@ fun SetupScreen(
     }
 }
 
-private fun formatDelay(seconds: Int) = if (seconds < 60) "$seconds sec" else "${seconds / 60} min"
+private fun formatDelay(seconds: Int) = when {
+    seconds == NOW_SECONDS -> "Now"
+    seconds < 60 -> "$seconds sec"
+    else -> "${seconds / 60} min"
+}
 
 @Composable
 private fun PhotoPicker(photoPath: String?, onPick: () -> Unit, onRemove: () -> Unit) {
@@ -462,6 +470,7 @@ private fun PermissionCard(
     permissions: PermissionStatus,
     onRequestPermissions: () -> Unit,
     onAllowFullScreen: () -> Unit,
+    onAllowBackground: () -> Unit,
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -474,6 +483,13 @@ private fun PermissionCard(
             }
             if (!permissions.fullScreen) {
                 PermissionRow("Full-screen calls", "Shows the call screen over the lock screen.", onAllowFullScreen)
+            }
+            if (!permissions.background) {
+                PermissionRow(
+                    "Run in background",
+                    "Keeps a scheduled call from being stopped when you switch apps or lock the screen.",
+                    onAllowBackground,
+                )
             }
         }
     }

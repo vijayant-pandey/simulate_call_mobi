@@ -8,3 +8,6 @@
 /captures/
 .externalNativeBuild/
 .cxx/
+
+# Voice recordings stay on this computer
+/voice_samples/

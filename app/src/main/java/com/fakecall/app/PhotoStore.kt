@@ -29,12 +29,32 @@ object PhotoStore {
 
         // Only clear out older photos once the new one is safely saved, so a failed
         // copy never leaves the caller without the photo that was already chosen.
-        val inUse = CallState.session.value?.caller?.photoPath
+        val inUse = setOf(CallState.session.value?.caller?.photoPath, prefs(context).getString(KEY_PATH, null))
         dir.listFiles()
-            ?.filter { it != file && it.absolutePath != inUse }
+            ?.filter { it != file && it.absolutePath !in inUse }
             ?.forEach { it.delete() }
         return file.absolutePath
     }
+
+    /** Keeps the photo of the call just scheduled, so the next visit starts with it. */
+    fun rememberLast(context: Context, path: String?, style: PhotoStyle) {
+        prefs(context).edit()
+            .putString(KEY_PATH, path)
+            .putString(KEY_STYLE, style.name)
+            .apply()
+    }
+
+    /** The photo from the last scheduled call, or null if there was none or it's gone. */
+    fun lastPath(context: Context): String? =
+        prefs(context).getString(KEY_PATH, null)?.takeIf { File(it).exists() }
+
+    fun lastStyle(context: Context): PhotoStyle =
+        PhotoStyle.entries.firstOrNull { it.name == prefs(context).getString(KEY_STYLE, null) } ?: PhotoStyle.CIRCLE
+
+    private fun prefs(context: Context) = context.getSharedPreferences("photo", Context.MODE_PRIVATE)
+
+    private const val KEY_PATH = "last_path"
+    private const val KEY_STYLE = "last_style"
 
     /** Loads a photo scaled down to roughly [maxPx] on its longest side. */
     fun load(path: String?, maxPx: Int = 512): Bitmap? {
