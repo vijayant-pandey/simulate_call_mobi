@@ -1,12 +1,14 @@
 package com.fakecall.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,8 +24,9 @@ data class PermissionStatus(
     val callLog: Boolean = true,
     val notifications: Boolean = true,
     val fullScreen: Boolean = true,
+    val background: Boolean = true,
 ) {
-    val allGranted: Boolean get() = callLog && notifications && fullScreen
+    val allGranted: Boolean get() = callLog && notifications && fullScreen && background
 }
 
 class MainActivity : ComponentActivity() {
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
                     isDefaultSmsApp = isDefaultSmsApp,
                     onRequestPermissions = ::requestPermissions,
                     onAllowFullScreen = ::openFullScreenSettings,
+                    onAllowBackground = ::allowBackground,
                 )
             }
         }
@@ -102,6 +106,7 @@ class MainActivity : ComponentActivity() {
             notifications = Build.VERSION.SDK_INT < 33 || isGranted(Manifest.permission.POST_NOTIFICATIONS),
             fullScreen = Build.VERSION.SDK_INT < 34 ||
                 getSystemService(NotificationManager::class.java).canUseFullScreenIntent(),
+            background = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
         )
         isDefaultSmsApp = SmsWriter.isDefaultSmsApp(this)
     }
@@ -122,5 +127,13 @@ class MainActivity : ComponentActivity() {
                 Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)),
             )
         }
+    }
+
+    /** Asks to skip battery optimisation, which also takes the app off Samsung's sleeping apps list. */
+    @SuppressLint("BatteryLife")
+    private fun allowBackground() {
+        startActivity(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", packageName, null)),
+        )
     }
 }

@@ -58,7 +58,7 @@ An optional message the caller "speaks" once you answer.
 - Leave the box empty for a silent call.
 
 ### 7. Ring Delay
-Choose how long until the phone rings: **5 sec, 10 sec, 15 sec, 20 sec, 30 sec, 45 sec, 1 min, 2 min or 5 min**.
+Choose how long until the phone rings: **Now (2 seconds), 5 sec, 10 sec, 15 sec, 20 sec, 30 sec, 45 sec, 1 min, 2 min or 5 min**.
 
 ### 8. Scheduled Call Countdown
 - After you tap **Schedule call**, a card shows a live countdown, e.g. "Mom calls in 8 s", and a **Cancel** button.
@@ -107,11 +107,12 @@ If anything is missing, a **Finish setup** card at the top of the main screen li
 - **Notifications:** needed to ring while the app is closed.
 - **Call history:** lets calls appear in the phone's call log.
 - **Full-screen calls** (Android 14+): shows the call screen over the lock screen.
+- **Run in background:** turns off battery optimisation for the app, which also keeps Samsung from putting it to sleep while a call is scheduled.
 
 If Android stops showing the permission popup (after it was denied twice), **Allow** opens the app's Settings page instead.
 
 ### 16. Reliable Background Timing
-The countdown runs in a foreground service and keeps the processor awake, so the call rings on time even when the screen is off or the app is closed.
+The ring is set as an exact system alarm, and the countdown shows from a foreground service. If the phone stops the app while it waits (Samsung phones often do when you switch apps and lock the screen), the alarm starts it again and the call still rings on time.
 
 ### 17. App Look and Branding
 - App name **Simulate Call**, with a green phone launcher icon.
@@ -128,7 +129,9 @@ The countdown runs in a foreground service and keeps the processor awake, so the
 | `POST_NOTIFICATIONS` | Ring, plus the incoming, ongoing and missed call notifications |
 | `USE_FULL_SCREEN_INTENT` | Show the call screen over the lock screen |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the countdown and call running in the background |
-| `WAKE_LOCK` | Keep the countdown on time while the screen is off, and turn the screen off near your face |
+| `WAKE_LOCK` | Keep the phone awake while it rings, and turn the screen off near your face |
+| `SCHEDULE_EXACT_ALARM` (Android 12), `USE_EXACT_ALARM` (Android 13+) | Ring at the exact time, even if the app was stopped while waiting |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Ask to be left out of battery optimisation, so the phone doesn't put the app to sleep |
 | `VIBRATE` | Vibrate while ringing |
 | `MODIFY_AUDIO_SETTINGS` | Play the voice through the earpiece and switch to the speaker |
 
